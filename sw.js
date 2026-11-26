@@ -1,5 +1,5 @@
 /* PDTIII 手机版 Service Worker — 离线壳: 缓存页面自身, 数据仍走 Firebase 实时网络 */
-var CACHE = 'pdtiii-mobile-v21'; // 2026-11-23 已看过同时记 cookie
+var CACHE = 'pdtiii-mobile-v22'; // 2026-11-26 达成率配色同电脑端
 var CORE = [
   './',
   './index.html',
