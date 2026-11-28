@@ -693,6 +693,8 @@
   var LINE2WS = {};
   WS_GROUPS.forEach(function(g){ g.lines.forEach(function(ln){ LINE2WS[normName(ln)] = g.ws; }); });
   var wsSel = null;   // null = 主要线体视图 (默认, 与原版一致); 选中后=该车间全部线体
+  // 2026-11-28 DM APP 打开时带 ?ws=车间（按账号所在车间）→ 首次有数据时自动选中；直接打开 / 电视大屏不带参数, 保持原样
+  var wsWant = (/[?&]ws=([A-Za-z0-9]+)/.exec(location.search) || [])[1] || null;
   function wsGroupOf(l){ return LINE2WS[normName(l && l.name)] || null; }
   function wsLinesOf(ws){
     if (ws === "ALL") return (state.lines||[]).slice();   // ★ 2026-10-29 全部线体 (与小时图同源, 不丢线)
@@ -858,6 +860,7 @@
   function render(){
     var lines = state.lines || [];
     if (!lines.length) return;
+    if (wsWant) { var _w = wsWant; wsWant = null; if (WS_LABEL[_w] && (_w === "ALL" || wsLinesOf(_w).length)) wsSel = _w; }
     var mains = [];
     lines.forEach(function(l){
       if (MAIN_SET[normName(l.name)]) mains.push(l);
@@ -2140,7 +2143,7 @@
         .then(function (v) {
           if (!v) return;
           if (_v === null) { _v = v; return; }
-          if (v !== _v) { _v = v; location.replace(location.pathname + "?v=" + Date.now() + location.hash); }
+          if (v !== _v) { _v = v; var _ws = /[?&]ws=([A-Za-z0-9]+)/.exec(location.search); location.replace(location.pathname + "?v=" + Date.now() + (_ws ? "&ws=" + _ws[1] : "") + location.hash); }
         })
         .catch(function () {});
     } catch (e) {}
