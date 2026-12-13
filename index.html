@@ -293,30 +293,6 @@
     * { transition:none !important; animation:none !important; }
   }
 
-  /* ── 卡片进入 staggered 序列, 克制级联 ── */
-  .kpi, .sec, .line-card, .trend-card, .hc-card {
-    animation: riseIn .55s cubic-bezier(.16,1,.3,1) backwards;
-  }
-  .kpis .kpi:nth-child(1){ animation-delay:.02s; }
-  .kpis .kpi:nth-child(2){ animation-delay:.07s; }
-  .kpis .kpi:nth-child(3){ animation-delay:.12s; }
-  .kpis .kpi:nth-child(4){ animation-delay:.17s; }
-  .sec:nth-of-type(1){ animation-delay:.2s; }
-  .sec:nth-of-type(2){ animation-delay:.28s; }
-  .sec:nth-of-type(3){ animation-delay:.36s; }
-  .sec:nth-of-type(4){ animation-delay:.44s; }
-  .line-card:nth-of-type(n){ animation-delay:calc(.3s + var(--i,0)*.04s); }
-  @keyframes riseIn {
-    from { opacity:0; transform:translateY(10px); }
-    to   { opacity:1; transform:none; }
-  }
-  /* 实时刷新: 数据更新时对应数字轻闪 */
-  .flash { animation: dataFlash .7s ease-out; }
-  @keyframes dataFlash {
-    0%   { opacity:.3; transform:scale(1.04); }
-    45%  { opacity:1; transform:scale(1); }
-    100% { opacity:1; transform:none; }
-  }
   /* 卡片 hover 细节 (仅非触屏) */
   @media (hover:hover){
     .line-card:hover, .trend-card:hover, .hc-card:hover { border-color:var(--border-strong); background:var(--panel2-hover); box-shadow:var(--shadow-hover); }
@@ -330,7 +306,6 @@
     overflow-y: auto; -webkit-overflow-scrolling: touch;
     padding: 0 0 calc(env(safe-area-inset-bottom) + 30px);
     display: none; flex-direction: column;
-    animation: riseIn .3s cubic-bezier(.16,1,.3,1);
   }
   .line-detail.on { display: flex; }
   .ld-top {
@@ -448,29 +423,18 @@
   .kmeter i.tick { left: 90%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: rgba(225,235,250,.6); }
   .kmeter b { position: relative; flex: 1; border-radius: 3px; background: rgba(160,185,225,.10); overflow: hidden; }
   .kmeter .ok { background: var(--ok); } .kmeter .warn { background: var(--warn); } .kmeter .bad { background: var(--bad); }
-  /* 小特效: 状态条扫光(分段依次扫过); 减少动效时关闭 */
-  @keyframes kSweep { 0% { transform: translateX(-100%); } 55%, 100% { transform: translateX(350%); } }
-  @keyframes kPip { 0% { transform: translateX(-110%); } 22%, 100% { transform: translateX(110%); } }
-  .kmeter i.fill::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 30%;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent); animation: kSweep 4s ease-in-out infinite; }
-  .kmeter b.ok::after, .kmeter b.warn::after, .kmeter b.bad::after { content: ""; position: absolute; inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-110%); animation: kPip 4s ease-in-out infinite; }
-  .kmeter b:nth-child(2)::after { animation-delay: 0.09s; }
-  .kmeter b:nth-child(3)::after { animation-delay: 0.18s; }
-  .kmeter b:nth-child(4)::after { animation-delay: 0.27s; }
-  .kmeter b:nth-child(5)::after { animation-delay: 0.36s; }
-  .kmeter b:nth-child(6)::after { animation-delay: 0.45s; }
-  .kmeter b:nth-child(7)::after { animation-delay: 0.54s; }
-  .kmeter b:nth-child(8)::after { animation-delay: 0.63s; }
-  .kmeter b:nth-child(9)::after { animation-delay: 0.72s; }
-  .kmeter b:nth-child(10)::after { animation-delay: 0.81s; }
-  .kmeter b:nth-child(11)::after { animation-delay: 0.90s; }
-  .kmeter b:nth-child(12)::after { animation-delay: 0.99s; }
-  .kmeter b:nth-child(13)::after { animation-delay: 1.08s; }
-  .kmeter b:nth-child(14)::after { animation-delay: 1.17s; }
-  .kmeter b:nth-child(15)::after { animation-delay: 1.26s; }
-  .kmeter b:nth-child(16)::after { animation-delay: 1.35s; }
-  @media (prefers-reduced-motion: reduce) { .kmeter i.fill::after, .kmeter b::after { display: none; } }
+
+  /* 第 226 轮 · 保持读数和行序稳定，只有实际进度改变才移动。 */
+  @media (prefers-reduced-motion: no-preference) {
+    body:not(.low-perf) :is(.chip,.line-card,.ld-back,.lang-btn,.refresh-btn) {
+      transition: transform 230ms var(--dm-press,ease-out), background-color 120ms ease, border-color 120ms ease;
+    }
+    body:not(.low-perf) :is(.chip,.line-card,.ld-back,.lang-btn,.refresh-btn):not(.dim,:disabled):active {
+      transform:scale(.982); transition-duration:65ms;
+    }
+    body:not(.low-perf) .line-detail.on { animation:dmLine 230ms var(--dm-panel,ease-out); }
+  }
+  @keyframes dmLine { from { opacity:.65; transform:translateX(14px); } }
   /* 线体卡: 左侧状态色条(绿=达标 / 琥珀=接近 / 红=落后; 未开班无色条) */
   .line-card.rail-ok { box-shadow: inset 3px 0 0 0 var(--ok); }
   .line-card.rail-warn { box-shadow: inset 3px 0 0 0 var(--warn); background: linear-gradient(rgba(245,165,36,.06), rgba(245,165,36,.06)) var(--card); }
@@ -500,6 +464,8 @@
     .line-card.rail-bad:hover { box-shadow: inset 3px 0 0 0 var(--bad); }
   }
 </style>
+<link rel="stylesheet" href="./motion/base.css?v=226">
+<script defer src="./motion/digits.js?v=226"></script>
 </head>
 <body>
 <header>
@@ -1034,11 +1000,7 @@
       kOut("kpiFinal", fin, finP);
       kOut("kpiMotor", mot, motP);
     }
-    /* taste 打磨: 数值刷新时轻闪(transform/opacity, 不动布局) */
-    ["kpiEff","kpiHit","kpiFinal","kpiMotor"].forEach(function(id){
-      var el = $(id); if (!el) return;
-      el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
-    });
+    if (window.dmDigits) window.dmDigits(wsSel, document, ".kv > .val");
   }
 
   function renderMain(mains, wsMode){
@@ -2157,7 +2119,7 @@
 </script>
 <script>
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js?v=8').catch(function () {});
+  navigator.serviceWorker.register('./sw.js?v=9').catch(function () {});
 }
 </script>
 <script>
