@@ -1,8 +1,10 @@
 /* PDTIII 手机版 Service Worker — 离线壳: 缓存页面自身, 数据仍走 Firebase 实时网络 */
-var CACHE = 'pdtiii-mobile-v23'; // 2026-11-28 DM APP 带 ?ws= 默认打开本车间
+var CACHE = 'pdtiii-mobile-v24'; // 第 226 轮 · 看板操作与读数反馈
 var CORE = [
   './',
   './index.html',
+  './motion/base.css?v=226',
+  './motion/digits.js?v=226',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
