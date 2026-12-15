@@ -442,6 +442,9 @@
   .line-card.idle { background: #0e1726; border-color: rgba(120,160,220,.06); }
   .lc-name { font-size: 15px; }
   .lc-status { box-shadow: none; }
+  .line-card.hourly-c { border-left:3px solid var(--blue); }
+  .line-card.hourly-c .lc-status { color:#85c6ff; background:#163758; border-color:#306599; }
+  .line-card.hourly-c .lc-mid b { color:#fff; }
   .lc-rate { font-family: var(--num); font-size: 21px; font-weight: 700; letter-spacing: 0; min-width: 0; padding: 3px 10px 2px; border-radius: 8px; }
   .lc-rate.rate-ok { color: #3fe0a4; background: rgba(34,197,139,.16); }
   .lc-rate.rate-warn { color: #ffc15a; background: rgba(245,165,36,.16); }
@@ -588,7 +591,7 @@
   var zh = (lang === "zh"); // legacy alias kept for the many `zh?` branches
   // 泰语字典: key = 中文文案 (T 第一参 / applyLang 中文文案), value = 泰语
   var TH = {
-    "最近读数":"ค่าล่าสุด", "分时记录":"ยอดตามเวลา", "当前计划":"แผนปัจจุบัน",
+    "最近读数":"ค่าล่าสุด", "小时数据":"ข้อมูลรายชั่วโมง", "当前计划":"แผนปัจจุบัน",
     "主要":"หลัก", "主要 ":"ทั้งหมด ", "条":"สาย", "条线体":" ไลน์", "条 · 累计影响":" รายการ · ผลกระทบรวม",
     "线体":"ไลน์", "车间":"เวิร์กช็อป", "target":"เป้า",
     "实际":"จริง", "计划":"แผน", "计划量":"แผนการผลิต", "目标":"เป้าหมาย", "差异":"ผลต่าง",
@@ -674,6 +677,22 @@
   //   主源有同名线 → 以主源为准(不重复); 旁路超过 10 分钟没更新 → 视为失效。
   var EXTRA_URL = "https://dm111-e8a7d-default-rtdb.firebaseio.com/pdtiii_extra.json";
   function normKey(n){ return String(n||"").toLowerCase().replace(/[^a-z0-9]/g,""); }
+  // 仅当主源缺失、已停更或仍为白班时，允许本班三分钟内的 MES 补采值接管。
+  function acceptFinalCLive(row) {
+    const sc = mobileShiftNow();
+    const ts = Date.parse(String(row.sampleAt || "").replace(" ", "T") + "+07:00");
+    const age = Date.now() - ts;
+    const start = Date.parse(sc.daily + "T20:30:00+07:00");
+    if (sc.start !== NIGHT_START || !(age >= 0 && age <= 180000) || ts < start ||
+        row.status !== "RUNNING" || !/-2$/.test(row.time || "") ||
+        !Number.isInteger(row.actual) || row.actual < 0 || row.actual > 100000) return;
+    const i = state.lines.findIndex(l => normName(l.name) === "finalcline");
+    if (i < 0) state.lines.push(row);
+    else {
+      const old = state.lines[i];
+      if (old.carryOver || old.stalled || old.status === "STALLED" || /-1$/.test(old.time || "")) state.lines[i] = row;
+    }
+  }
   function mergeExtraLines(){
     return fetchJSON(EXTRA_URL).then(function(ex){
       if (!ex || typeof ex !== "object") return;
@@ -683,6 +702,7 @@
       (ex.lines||[]).forEach(function(l){
         if (!l || !l.name) return;
         var nm = aliasName(l.name), k = normKey(nm);
+        if (k === "finalcline") { acceptFinalCLive(l); return; }
         if (have[k]) return;
         have[k] = 1; l.name = nm; state.lines.push(l);
       });
@@ -1031,8 +1051,8 @@
       mains.sort(function(a,b){ return (Number(b.eff)||-1)-(Number(a.eff)||-1); });
     }
     function cardHtml(l, i){
-      if (l.planOnly) return '<div class="line-card idle"><div class="lc-top"><div class="lc-name">Final C</div>'
-        + '<span class="lc-status st-idle">' + (l.priorReading ? T("最近读数","Last reading") : l.snapshotTime ? l.snapshotTime + " " + T("分时记录","snapshot") : T("暂无数据","No data")) + '</span></div>'
+      if (l.planOnly) return '<div class="line-card ' + (l.snapshotTime && !l.priorReading ? 'hourly-c' : 'idle') + '"><div class="lc-top"><div class="lc-name">Final C</div>'
+        + '<span class="lc-status st-idle">' + (l.priorReading ? T("最近读数","Last reading") : l.snapshotTime ? l.snapshotTime + " " + T("小时数据","hourly") : T("暂无数据","No data")) + '</span></div>'
         + '<div class="lc-mid"><span>' + T("实际","Act") + ' <b>' + (l.priorReading || l.snapshotTime ? fmt(l.actual) : "—") + '</b></span><span>'
         + T("当前计划","Current plan") + ' <b>' + fmt(l.plan) + '</b></span></div></div>';
       var e = Number(l.eff), r = Number(l.actual)||0, p = Number(l.plan)||0, cb = Number(l.cb);
@@ -1451,7 +1471,7 @@
     if (c && !c.carryOver && !c.stalled && c.status !== "STALLED" && !/-1$/.test(c.time || "")) return null;
     let last = null;
     for (const p of (state.hourly || {})[hourlyKeyOf("Final C line")] || []) {
-      if (p.d !== sc.daily || ![30,130,230,330,430,530,630,750].includes(+p.h)) continue;
+      if (sc.daily !== "2026-12-15" || p.d !== sc.daily || ![30,130,230,330,430,530,630,750].includes(+p.h)) continue;
       const m = snapMins(p);
       if (1440 + m > sc.nowM || (last && last.m >= m)) continue;
       if (p.actual == null || p.actual === "" || !Number.isInteger(+p.actual) || +p.actual < 0 || +p.actual > 10000) continue;
@@ -2186,7 +2206,7 @@
 </script>
 <script>
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js?v=20261216fc2').catch(function () {});
+  navigator.serviceWorker.register('./sw.js?v=20261216fc3').catch(function () {});
 }
 </script>
 <script>
