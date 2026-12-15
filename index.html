@@ -588,6 +588,7 @@
   var zh = (lang === "zh"); // legacy alias kept for the many `zh?` branches
   // 泰语字典: key = 中文文案 (T 第一参 / applyLang 中文文案), value = 泰语
   var TH = {
+    "最近读数":"ค่าล่าสุด", "分时记录":"ยอดตามเวลา", "当前计划":"แผนปัจจุบัน",
     "主要":"หลัก", "主要 ":"ทั้งหมด ", "条":"สาย", "条线体":" ไลน์", "条 · 累计影响":" รายการ · ผลกระทบรวม",
     "线体":"ไลน์", "车间":"เวิร์กช็อป", "target":"เป้า",
     "实际":"จริง", "计划":"แผน", "计划量":"แผนการผลิต", "目标":"เป้าหมาย", "差异":"ผลต่าง",
@@ -1006,9 +1007,12 @@
   function renderMain(mains, wsMode){
     var box = $("mainLines"), h = "";
     mains = (mains||[]).slice();
-    if (state.finalCPlanOnly != null && (!wsSel || wsSel === "PRO2R" || wsSel === "ALL") &&
-        !mains.some(l => normName(l.name) === "finalcline")) {
-      mains.push({name:"Final C line", plan:state.finalCPlanOnly, planOnly:true});
+    if (!wsSel || wsSel === "PRO2R" || wsSel === "ALL") {
+      const fallback = finalCNightDisplay();
+      if (fallback) {
+        mains = mains.filter(l => normName(l.name) !== "finalcline");
+        mains.push(fallback);
+      }
     }
     // ★ 2026-09-10 改动A: PRO2R 分组渲染 — Final(成品)上 / Rotor(前道)下, 各带子标题, 组内按效率排序
     var x1 = null, x2 = null;
@@ -1028,9 +1032,9 @@
     }
     function cardHtml(l, i){
       if (l.planOnly) return '<div class="line-card idle"><div class="lc-top"><div class="lc-name">Final C</div>'
-        + '<span class="lc-status st-idle">' + T("暂无数据","No data") + '</span></div>'
-        + '<div class="lc-mid"><span>' + T("实际","Act") + ' <b>—</b></span><span>'
-        + T("计划","Plan") + ' <b>' + fmt(l.plan) + '</b></span></div></div>';
+        + '<span class="lc-status st-idle">' + (l.priorReading ? T("最近读数","Last reading") : l.snapshotTime ? l.snapshotTime + " " + T("分时记录","snapshot") : T("暂无数据","No data")) + '</span></div>'
+        + '<div class="lc-mid"><span>' + T("实际","Act") + ' <b>' + (l.priorReading || l.snapshotTime ? fmt(l.actual) : "—") + '</b></span><span>'
+        + T("当前计划","Current plan") + ' <b>' + fmt(l.plan) + '</b></span></div></div>';
       var e = Number(l.eff), r = Number(l.actual)||0, p = Number(l.plan)||0, cb = Number(l.cb);
       var rc = rateCls(e);
       var pct = p>0 ? Math.min(100, Math.max(0, r/p*100)) : 0;
@@ -1438,7 +1442,32 @@
   }
   function shiftSegAt(mins){ var s=segFor(mins); if (s) return s; return {shift:"day",idx:1,t0:8*60,t1:DAY_SEGS[0][1]}; }
 
-  // 唯一手动规则：曼谷夜班 Final C 跟随 Final B。只改本轮看板内存，保留 C 自己的产出。
+  // 夜班实时记录缺失时只展示本生产日、已经到点的原始凌晨累计。
+  // 前半夜自录数据可能是白班残留，不参与回退。快照不进入实时 KPI 或归档。
+  function finalCNightDisplay() {
+    const sc = mobileShiftNow();
+    if (sc.start !== NIGHT_START) return null;
+    const c = state.lines.find(l => normName(l.name) === "finalcline");
+    if (c && !c.carryOver && !c.stalled && c.status !== "STALLED" && !/-1$/.test(c.time || "")) return null;
+    let last = null;
+    for (const p of (state.hourly || {})[hourlyKeyOf("Final C line")] || []) {
+      if (p.d !== sc.daily || ![30,130,230,330,430,530,630,750].includes(+p.h)) continue;
+      const m = snapMins(p);
+      if (1440 + m > sc.nowM || (last && last.m >= m)) continue;
+      if (p.actual == null || p.actual === "" || !Number.isInteger(+p.actual) || +p.actual < 0 || +p.actual > 10000) continue;
+      const time = String(+p.h).padStart(4, "0");
+      last = {m, actual:+p.actual, time:time.slice(0,2) + ":" + time.slice(2)};
+    }
+    if (!last && !c && state.finalCPlanOnly == null) return null;
+    // 确属本班的停更读数可能比整点记录更新，避免把累计数倒退。
+    const useLast = c && !c.carryOver && /-2$/.test(c.time || "") &&
+                    Number.isInteger(c.actual) && c.actual > (last ? last.actual : 0) && c.actual <= 10000;
+    const plan = c ? c.plan : state.finalCPlanOnly;
+    return {name:"Final C line", plan, actual:useLast ? c.actual : (last ? last.actual : null), priorReading:useLast, snapshotTime:last && last.time,
+            cb:null, eff:null, planOnly:true, noData:true, status:"OFF"};
+  }
+
+  // 唯一手动规则：曼谷夜班 Final C 跟随 Final B。保留 C 自己的产出。
   function applyFinalCNightPlan() {
     state.finalCPlanOnly = null;
     const sc = mobileShiftNow();
@@ -2157,7 +2186,7 @@
 </script>
 <script>
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js?v=20261216fc').catch(function () {});
+  navigator.serviceWorker.register('./sw.js?v=20261216fc2').catch(function () {});
 }
 </script>
 <script>
