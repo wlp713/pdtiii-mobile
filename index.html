@@ -1006,6 +1006,10 @@
   function renderMain(mains, wsMode){
     var box = $("mainLines"), h = "";
     mains = (mains||[]).slice();
+    if (state.finalCPlanOnly != null && (!wsSel || wsSel === "PRO2R" || wsSel === "ALL") &&
+        !mains.some(l => normName(l.name) === "finalcline")) {
+      mains.push({name:"Final C line", plan:state.finalCPlanOnly, planOnly:true});
+    }
     // ★ 2026-09-10 改动A: PRO2R 分组渲染 — Final(成品)上 / Rotor(前道)下, 各带子标题, 组内按效率排序
     var x1 = null, x2 = null;
     if (!mains.length){
@@ -1023,6 +1027,10 @@
       mains.sort(function(a,b){ return (Number(b.eff)||-1)-(Number(a.eff)||-1); });
     }
     function cardHtml(l, i){
+      if (l.planOnly) return '<div class="line-card idle"><div class="lc-top"><div class="lc-name">Final C</div>'
+        + '<span class="lc-status st-idle">' + T("暂无数据","No data") + '</span></div>'
+        + '<div class="lc-mid"><span>' + T("实际","Act") + ' <b>—</b></span><span>'
+        + T("计划","Plan") + ' <b>' + fmt(l.plan) + '</b></span></div></div>';
       var e = Number(l.eff), r = Number(l.actual)||0, p = Number(l.plan)||0, cb = Number(l.cb);
       var rc = rateCls(e);
       var pct = p>0 ? Math.min(100, Math.max(0, r/p*100)) : 0;
@@ -1430,9 +1438,40 @@
   }
   function shiftSegAt(mins){ var s=segFor(mins); if (s) return s; return {shift:"day",idx:1,t0:8*60,t1:DAY_SEGS[0][1]}; }
 
-  // ★ 2026-10-19 用户要求: 已删除全部前端「手动目标」覆盖实现
-  //   (PRO1 五线按班次手动目标 / H-S 系列 / Final C 3400 / PRO4 Pin 3411-3589 及分摊曲线全部移除)
-  //   现在日目标与实时累计计划一律取数据库(数据端): lines.target / lines.plan / hourly 桶 plan。
+  // 唯一手动规则：曼谷夜班 Final C 跟随 Final B。只改本轮看板内存，保留 C 自己的产出。
+  function applyFinalCNightPlan() {
+    state.finalCPlanOnly = null;
+    const sc = mobileShiftNow();
+    if (sc.start !== NIGHT_START) return;
+    const find = key => state.lines.find(l => normName(l.name) === key);
+    const b = find("finalbline"), c = find("finalcline");
+    const valid = v => v != null && v !== "" && Number.isFinite(+v) && +v >= 0;
+    if (!b || b.stalled || b.status === "STALLED" || b.carryOver || !valid(b.plan) ||
+        /-1$/.test(b.time || "") || staleShiftStartM(b.name, true, sc.nowM, b.plan)) return;
+
+    // 只匹配同一生产日、同一夜班时刻。缺少边界时不补造实际值。
+    const buckets = name => (state.hourly || {})[hourlyKeyOf(name)] || [];
+    const plans = new Map();
+    for (const p of buckets(b.name)) {
+      const m = snapMins(p);
+      if (p.d === sc.daily && (m >= NIGHT_START || m < NIGHT_END) && valid(p.plan))
+        plans.set(m, +p.plan);
+    }
+    for (const p of buckets("Final C line")) {
+      const m = snapMins(p);
+      if (p.d === sc.daily && plans.has(m)) p.plan = plans.get(m);
+    }
+
+    if (!c) {
+      // 仅供表格展示，不加入 KPI、小时采样或夜班归档。
+      state.finalCPlanOnly = +b.plan;
+      return;
+    }
+    c.plan = +b.plan;
+    if (valid(b.target)) c.target = +b.target;
+    c.cb = valid(c.actual) ? +c.actual - c.plan : null;
+    c.eff = valid(c.actual) && c.plan > 0 ? Math.round(+c.actual * 1000 / c.plan) / 10 : null;
+  }
   var OT_DAY_START = 17*60+20;                 // 白班加班起点 17:20
   var OT_NIGHT_START = 5*60+50+1440;           // 夜班加班起点 5:50 (跨天基准)
   function fmtSegMin(m){ var x=((m%1440)+1440)%1440; return ("0"+Math.floor(x/60)).slice(-2)+":"+("0"+(x%60)).slice(-2); }
@@ -1660,7 +1699,6 @@
         firstIdx = 4; // 跳过已折叠 seg1-4
       }
     }
-    // ★ 2026-10-19 用户要求: 取消前端手动目标, 计划一律取数据库(数据端) plan 桶 / 实时 plan。
     for (var k2=firstIdx;k2<table.length;k2++){
       var t0=table[k2][0], t1=table[k2][1];
       if (t0 >= cmpMins || t0 >= endCap) break;
@@ -1906,7 +1944,6 @@
       if (d && d.lines){
         aliasLiveData();   // ★ 2026-10-16: 历史/首小时键名统一(Motor AC → Motor FL)
         state.lines = d.lines.map(function(l){ l.name = aliasName(l.name); return l; });
-        // ★ 2026-10-19 用户要求: 取消所有前端手动目标覆盖 — target/plan/eff/cb 全用数据库(数据端)值
         state.hourly = aliasMapKeys(d.hourly || {});
         // ★ 2026-10-18 (同电脑端): 停产日「上一班累计冒充当日产出」守卫
         try { guardCarryOverLines(); } catch(e){}
@@ -1919,7 +1956,8 @@
         // sampleNow(); // ★ v6.3 停用: 浏览器采样不再参与小时图分段(见 hValueAt/segHasData)
         // ★ 2026-11-04: 先合并补充线体再渲染(与电脑端同数据)
         // ★ 2026-11-09: 合并大屏自录的夜班前半夜小时桶(只读) → 夜班 1-4 段正常分开
-        mergeExtraLines().then(loadNightBuckets).then(function(){ render(); }, function(){ render(); });
+        function showShift(){ applyFinalCNightPlan(); render(); }
+        mergeExtraLines().then(loadNightBuckets).then(showShift, showShift);
       } else {
         setConn(false);
       }
@@ -2119,7 +2157,7 @@
 </script>
 <script>
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js?v=9').catch(function () {});
+  navigator.serviceWorker.register('./sw.js?v=20261216fc').catch(function () {});
 }
 </script>
 <script>
