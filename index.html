@@ -466,6 +466,23 @@
     .line-card.rail-warn:hover { box-shadow: inset 3px 0 0 0 var(--warn); }
     .line-card.rail-bad:hover { box-shadow: inset 3px 0 0 0 var(--bad); }
   }
+  .dm-lead { display:flex; align-items:center; min-width:0; gap:6px; margin:6px 0 0;
+    color:#d9e7fa; font-size:13px; font-weight:600; line-height:1.25; white-space:nowrap; }
+  .dm-face { position:relative; flex:none; display:grid; place-items:center; width:22px; height:22px;
+    border-radius:50%; background:#28548f; color:#fff; overflow:hidden; }
+  .dm-face img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .dm-person { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .dm-place { flex:none; font-size:11px; font-weight:750; font-variant-numeric:tabular-nums;
+    color:#b8d6ff; background:#223955; padding:2px 5px; border-radius:5px; }
+  .dm-place[data-place="1"] { color:#ffda71; background:#513d17; }
+  .dm-place[data-place="2"] { color:#dfedff; background:#35455c; }
+  .dm-place[data-place="3"] { color:#ffbc92; background:#553629; }
+  .hc-card .dm-lead { font-size:11px; gap:4px; margin:4px 0; }
+  .hc-card .dm-face { width:18px; height:18px; }
+  .hc-card .dm-place { margin-left:auto; font-size:10px; padding:1px 3px; }
+  .hc-grid:has(.dm-lead) .hc-card:not(:has(.dm-lead)) .hc-head { margin-bottom:26px; }
+  .ld-hero .dm-lead { margin:0 0 10px; font-size:15px; }
+  .ld-hero .dm-face { width:30px; height:30px; }
 </style>
 <link rel="stylesheet" href="./motion/base.css?v=226">
 <script defer src="./motion/digits.js?v=226"></script>
@@ -584,6 +601,7 @@
 
 <!-- 跨仓库加载: 问题点/首小时/历史达成率 (由电脑端 cron 定时写入 pdtiii-live 仓库) -->
 <!-- live-data.js 不再静态加载: 固定 URL 会被浏览器长期缓存导致显示昨天数据; 统一由下方 reloadLiveData() 带时间戳动态注入, 保证每次打开/回前台都是最新 -->
+<script src="./mobile-leads.js?v=258"></script>
 <script>
 (function () {
   "use strict";
@@ -1051,7 +1069,7 @@
       mains.sort(function(a,b){ return (Number(b.eff)||-1)-(Number(a.eff)||-1); });
     }
     function cardHtml(l, i){
-      if (l.planOnly) return '<div class="line-card ' + (l.snapshotTime && !l.priorReading ? 'hourly-c' : 'idle') + '"><div class="lc-top"><div class="lc-name">Final C</div>'
+      if (l.planOnly) return '<div data-lead-line="'+esc(l.name)+'" class="line-card ' + (l.snapshotTime && !l.priorReading ? 'hourly-c' : 'idle') + '"><div class="lc-top"><div class="lc-name">Final C</div>'
         + '<span class="lc-status st-idle">' + (l.priorReading ? T("最近读数","Last reading") : l.snapshotTime ? l.snapshotTime + " " + T("小时数据","hourly") : T("暂无数据","No data")) + '</span></div>'
         + '<div class="lc-mid"><span>' + T("实际","Act") + ' <b>' + (l.priorReading || l.snapshotTime ? fmt(l.actual) : "—") + '</b></span><span>'
         + T("当前计划","Current plan") + ' <b>' + fmt(l.plan) + '</b></span></div></div>';
@@ -1093,6 +1111,7 @@
       mains.forEach(function(l, i){ h += cardHtml(l, i); });
     }
     box.innerHTML = h;
+    syncLeads();
   }
 
   function renderOthers(others){ /* 2026-09-03: othSec 已删, 车间分组替代其他线体表格 */ }
@@ -1304,6 +1323,9 @@
   }
   function teardownLineDetail(){
     ldName = null;
+    var hero = document.querySelector(".ld-hero");
+    hero.removeAttribute("data-line");
+    hero.querySelector(".dm-lead")?.remove();
     var box = $("lineDetail");
     if (box) box.classList.remove("on");
     document.body.style.overflow = "";
@@ -1330,6 +1352,8 @@
     if (!l) return;   // 数据未到/线体不在当前数据 → 保持标题但显示空
     // 头部
     $("ldName").textContent = shortName(l.name);
+    document.querySelector(".ld-hero").dataset.line = l.name;
+    syncLeads();
     $("ldWs").textContent = wsOfVisibleLine(l.name);
     // 达成率 hero
     var e = Number(l.eff), act = Number(l.actual)||0, plan = Number(l.plan)||0, cum = Number(l.cum)||0, cb = Number(l.cb);
@@ -1889,6 +1913,7 @@
         + '</div>';
     });
     grid.innerHTML = html;
+    syncLeads();
     if (!any){
       grid.innerHTML = '<div class="chart-empty" style="grid-column:1/-1">' + T("暂无进行中时段 (休息/交班)","No active segment") + '</div>';
     }
@@ -2154,6 +2179,10 @@
     setTimeout(function(){ b.classList.remove("spinning"); b.classList.remove("disabled"); b.style.opacity=""; }, 900);
   });
 
+  var syncLeads = window.startMobileLeads?.(function(){
+    var sc = mobileShiftNow();
+    return sc.daily + "/" + (sc.start === NIGHT_START ? "NIGHT" : "DAY");
+  }) || function(){};
   applyLang();
   buildWsChips();   // 2026-09-03: 车间 chips 一次性构建(数据刷新时只 updWsChips)
   loadMain();
@@ -2206,7 +2235,7 @@
 </script>
 <script>
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js?v=20261216fc4').catch(function () {});
+  navigator.serviceWorker.register('./sw.js?v=258').catch(function () {});
 }
 </script>
 <script>

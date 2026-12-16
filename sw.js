@@ -1,8 +1,9 @@
 /* PDTIII 手机版 Service Worker — 离线壳: 缓存页面自身, 数据仍走 Firebase 实时网络 */
-var CACHE = 'pdtiii-mobile-v28'; // Final C live feed
+var CACHE = 'pdtiii-mobile-v29';
 var CORE = [
   './',
   './index.html',
+  './mobile-leads.js?v=258',
   './motion/base.css?v=226',
   './motion/digits.js?v=226',
   './manifest.webmanifest',
